@@ -1,0 +1,50 @@
+name: daily forecast
+
+on:
+  schedule:
+    - cron: "40 5 * * *"  # 06:40 CET, after krakow-air-monitor's 05:10 UTC fetch
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-forecast
+  cancel-in-progress: false
+
+jobs:
+  forecast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      # Only what daily.py needs (requirements.txt also has jupyter for the notebook)
+      - run: pip install pandas numpy scikit-learn requests
+
+      # The archive of past winters never changes: download it once, then reuse it from the cache
+      - uses: actions/cache@v4
+        with:
+          path: data/archive.db
+          key: archive-${{ hashFiles('archive.py') }}
+
+      - run: test -f data/archive.db || python archive.py
+
+      - run: python daily.py
+
+      - name: Commit forecasts.csv if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add forecasts.csv
+          if git diff --staged --quiet; then
+            echo "No changes"
+            exit 0
+          fi
+          git commit -m "chore(forecast): daily PM2.5 forecast"
+          git push

@@ -54,11 +54,12 @@ def load(path=DB_PATH, archive=ARCHIVE_PATH):
     return df.asfreq("h")
 
 
-def features(df, horizon=HORIZON):
+def features(df, horizon=HORIZON, dropna=True):
     """One row per hour t: what is known at t, plus the weather at t + horizon, and the target y = PM2.5(t + horizon).
 
-    The weather at t + horizon is the observed one: in production it is replaced by the Open-Meteo forecast,
-    so the scores here are slightly optimistic (a perfect weather forecast).
+    The weather at t + horizon is the observed one: in production (daily.py) it is the Open-Meteo forecast,
+    so the scores here are slightly optimistic (a perfect weather forecast). dropna=False keeps rows whose
+    target is still unknown, which is the row a live forecast is made from.
     """
     x = pd.DataFrame(index=df.index)
     for lag in (0, 1, 3, 6, 12):  # with a 24 h horizon, lag 0 is the same hour as the target, one day earlier
@@ -75,7 +76,11 @@ def features(df, horizon=HORIZON):
     x["wind_u_target"] = np.sin(rad) * x["wind_speed_10m_target"]
     x["wind_v_target"] = np.cos(rad) * x["wind_speed_10m_target"]
     x["y"] = df["pm25"].shift(-horizon)
-    return x.dropna()
+    return x.dropna() if dropna else x
+
+
+def make_model():
+    return HistGradientBoostingRegressor(max_depth=3, random_state=0)
 
 
 def evaluate(x, test_share=0.25):
@@ -88,7 +93,7 @@ def evaluate(x, test_share=0.25):
         "mean of last 24 h": test["pm25_mean24"],
     }
     for name, model in (("ridge", make_pipeline(StandardScaler(), Ridge(alpha=1.0))),
-                        ("gradient boosting", HistGradientBoostingRegressor(max_depth=3, random_state=0))):
+                        ("gradient boosting", make_model())):
         model.fit(train[cols], train["y"])
         predictions[name] = model.predict(test[cols])
     scores = pd.Series({name: mean_absolute_error(test["y"], p) for name, p in predictions.items()}, name="MAE")

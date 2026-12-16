@@ -11,9 +11,23 @@ pip install -r requirements.txt
 python forecast.py --download   # fetch the latest data/air.db
 python archive.py               # past heating seasons 2018/19-2025/26 into data/archive.db (~5 min)
 python forecast.py              # compare models
+python daily.py                 # forecast the next 24 h into forecasts.csv
 jupyter notebook analysis.ipynb # analysis and charts
 pytest                          # feature checks, no data needed
 ```
+
+## Daily forecast
+
+GitHub Actions (`.github/workflows/daily.yml`) runs `daily.py` every morning at 06:40 CET:
+
+1. fetches the latest `air.db` and the Open-Meteo weather forecast,
+2. trains one gradient boosting model per horizon (1-24 h) on the archive + current season,
+3. predicts the next 24 hours from the latest PM2.5 reading, using the **forecast** weather for the target hours,
+4. appends the forecast to [`forecasts.csv`](forecasts.csv) and fills in the measured PM2.5 of the hours that
+   have passed, so every forecast is scored against reality. The MAE by horizon is in the job summary.
+
+The archive is downloaded once and kept in the Actions cache. Run it by hand from the Actions tab
+(*daily forecast* → *Run workflow*) or locally with `python daily.py`.
 
 ## Data
 
@@ -61,6 +75,6 @@ pressure +0.27.
 ## Next steps
 
 - [x] Add archived GIOŚ hourly data from previous winters
-- [ ] Daily forecast in GitHub Actions, stored and compared with the measurements the next day
-- [ ] Use the Open-Meteo forecast instead of observed weather for the target hour
+- [x] Daily forecast in GitHub Actions, stored and compared with the measurements the next day
+- [x] Use the Open-Meteo forecast for the target hour in the live forecast (training still uses observed weather)
 - [ ] GitHub Pages chart: forecast vs. measurements, live MAE, smog warning above 25 µg/m³
