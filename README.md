@@ -8,41 +8,59 @@
 
 ```bash
 pip install -r requirements.txt
-python forecast.py --download   # fetch the latest data/air.db, compare models
+python forecast.py --download   # fetch the latest data/air.db
+python archive.py               # past heating seasons 2018/19-2025/26 into data/archive.db (~5 min)
+python forecast.py              # compare models
 jupyter notebook analysis.ipynb # analysis and charts
 pytest                          # feature checks, no data needed
 ```
 
+## Data
+
+- **Current season:** `air.db` from krakow-air-monitor (GIOŚ hourly PM2.5 + Open-Meteo weather).
+- **Archive:** `archive.py` downloads October-March of every winter since 2018/19:
+  PM2.5 from the GIOŚ archival API (`getDataBySensor`), weather from the Open-Meteo historical API (ERA5).
+  Times are CET (UTC+1), as GIOŚ publishes hourly results; from November to March that equals local time.
+- **Target:** mean PM2.5 of Al. Krasińskiego and Bulwarowa, only hours where both reported.
+  These are the stations with hourly PM2.5 both now and in the archive (Bujaka's archive has 24 h samples only).
+
 ## Method
 
-- **Target:** PM2.5 averaged over the Krakow stations, 24 h after the forecast time.
 - **Features:** PM2.5 now and 1-12 h earlier, 24 h mean, hour and weekday of the target,
   weather now and at the target hour (wind as a vector).
 - **Validation:** time split (train on the first 75% of hours, test on the last 25%), never shuffled.
 - **Baselines:** persistence (PM2.5 now, the same hour one day earlier) and the last 24 h mean.
   A model is only useful when it beats both.
 
-## First results (data from 2026-11-30 to 2026-12-16)
+## Results
+
+Train: 25,226 h (winters 2018/19 to early 2024/25), test: 8,409 h (from 2024-10-21).
 
 | Model | MAE [µg/m³] |
 |---|---|
-| Mean of last 24 h | 7.56 |
-| Persistence | 8.57 |
-| Gradient boosting | 10.81 |
-| Ridge | 15.29 |
+| Gradient boosting | **11.54** |
+| Persistence | 12.36 |
+| Ridge | 12.47 |
+| Mean of last 24 h | 12.82 |
 
-With 11 days of training data the ML models do not beat the baselines yet. Weather clearly matters
-(Spearman correlation with PM2.5: pressure +0.67, temperature −0.62, wind speed −0.55), so the
-models should improve as the dataset grows over the heating season.
+Gradient boosting beats both baselines by about 7%. With only the 16 days of the current season
+it did not (MAE 13.0 vs 7.8): the archive is what makes the model useful.
+
+Average PM2.5 per heating season fell from 37.4 µg/m³ in 2018/19 to 21.6 in 2023/24, after
+Krakow's ban on solid fuel heating (September 2019); hours above 25 µg/m³ went from 57% to 29%.
+
+Weather matters (Spearman correlation with PM2.5): wind speed −0.48, temperature −0.33,
+pressure +0.27.
 
 ## Known limitations
 
-- The weather at the target hour is the observed one, not a forecast: scores are slightly optimistic.
-- PM2.5 is a plain average of the stations that reported in a given hour.
+- The weather at the target hour is the observed one (ERA5 in the archive), not a forecast:
+  scores are slightly optimistic.
+- Archive weather is ERA5 reanalysis, the current season uses Open-Meteo's forecast model data.
 
 ## Next steps
 
-- [ ] Add archived GIOŚ hourly data from previous winters
+- [x] Add archived GIOŚ hourly data from previous winters
 - [ ] Daily forecast in GitHub Actions, stored and compared with the measurements the next day
 - [ ] Use the Open-Meteo forecast instead of observed weather for the target hour
 - [ ] GitHub Pages chart: forecast vs. measurements, live MAE, smog warning above 25 µg/m³
