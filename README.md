@@ -1,5 +1,7 @@
 # krakow-smog-forecast
 
+**Live chart:** https://marchanskisebastian.github.io/krakow-smog-forecast/
+
 24-hour PM2.5 forecast for Krakow, built on my own hourly dataset collected by
 [krakow-air-monitor](https://github.com/MarchanskiSebastian/krakow-air-monitor)
 (GIOŚ air quality stations + Open-Meteo weather, fetched every hour by GitHub Actions).
@@ -25,6 +27,8 @@ GitHub Actions (`.github/workflows/daily.yml`) runs `daily.py` every morning at 
 3. predicts the next 24 hours from the latest PM2.5 reading, using the **forecast** weather for the target hours,
 4. appends the forecast to [`forecasts.csv`](forecasts.csv) and fills in the measured PM2.5 of the hours that
    have passed, so every forecast is scored against reality. The MAE by horizon is in the job summary.
+5. writes `docs/data.json` for the [GitHub Pages chart](https://marchanskisebastian.github.io/krakow-smog-forecast/)
+   (`docs/index.html`): the last 7 days measured, the forecast and its error so far.
 
 The archive is downloaded once and kept in the Actions cache. Run it by hand from the Actions tab
 (*daily forecast* → *Run workflow*) or locally with `python daily.py`.
@@ -77,4 +81,4 @@ pressure +0.27.
 - [x] Add archived GIOŚ hourly data from previous winters
 - [x] Daily forecast in GitHub Actions, stored and compared with the measurements the next day
 - [x] Use the Open-Meteo forecast for the target hour in the live forecast (training still uses observed weather)
-- [ ] GitHub Pages chart: forecast vs. measurements, live MAE, smog warning above 25 µg/m³
+- [x] GitHub Pages chart: forecast vs. measurements, live MAE, smog warning above 25 µg/m³

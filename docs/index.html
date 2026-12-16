@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Krakow smog forecast</title>
+<style>
+  :root { --fg: #1f2933; --muted: #616e7c; --line: #e4e7eb; --bg: #fff; --card: #f5f7fa;
+          --measured: #2563eb; --forecast: #d97706; --alert: #dc2626; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #e4e7eb; --muted: #9aa5b1; --line: #323f4b; --bg: #111827; --card: #1f2933;
+            --measured: #60a5fa; --forecast: #fbbf24; --alert: #f87171; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 1000px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { margin: 0 0 4px; font-size: 1.6rem; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 24px; }
+  .card { background: var(--card); border-radius: 10px; padding: 14px 16px; }
+  .card .label { color: var(--muted); font-size: .85rem; }
+  .card .value { font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .card .note { color: var(--muted); font-size: .85rem; }
+  .alert { color: var(--alert); }
+  .chart { position: relative; height: 420px; }
+  footer { color: var(--muted); font-size: .85rem; margin-top: 24px; border-top: 1px solid var(--line); padding-top: 12px; }
+  a { color: var(--measured); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Krakow PM2.5 forecast</h1>
+  <p class="sub" id="sub">Loading…</p>
+  <div class="cards">
+    <div class="card"><div class="label">Forecast peak, next 24 h</div><div class="value" id="peak">–</div><div class="note" id="peak-time"></div></div>
+    <div class="card"><div class="label">Last measured</div><div class="value" id="last">–</div><div class="note" id="last-time"></div></div>
+    <div class="card"><div class="label">Forecast error (MAE)</div><div class="value" id="mae">–</div><div class="note" id="mae-note"></div></div>
+  </div>
+  <div class="chart"><canvas id="chart" aria-label="Measured and forecast PM2.5 over the last week and the next 24 hours" role="img"></canvas></div>
+  <footer>
+    PM2.5: mean of the GIOŚ stations Al. Krasińskiego and Bulwarowa, in µg/m³, local time.
+    Forecast: gradient boosting trained on the heating seasons since 2018/19 and the Open-Meteo weather forecast,
+    updated every morning. Dashed line: alert threshold.
+    <a href="https://github.com/MarchanskiSebastian/krakow-smog-forecast">Source and method</a>
+  </footer>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script>
+const unit = ' µg/m³';
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const day = (t) => new Date(t.replace(' ', 'T')).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+fetch('data.json', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
+  document.getElementById('sub').textContent = `Forecast issued ${day(d.issued_at)}, from the latest measurement.`;
+  const peak = document.getElementById('peak');
+  peak.textContent = d.peak.value.toFixed(1) + unit;
+  peak.classList.toggle('alert', d.peak.value > d.threshold);
+  document.getElementById('peak-time').textContent =
+    day(d.peak.time) + (d.peak.value > d.threshold ? ` · above the ${d.threshold} threshold` : '');
+  const lastIndex = d.measured.findLastIndex((v) => v !== null);
+  if (lastIndex >= 0) {
+    document.getElementById('last').textContent = d.measured[lastIndex].toFixed(1) + unit;
+    document.getElementById('last-time').textContent = day(d.hours[lastIndex]);
+  }
+  document.getElementById('mae').textContent = d.mae === null ? 'not yet' : d.mae.toFixed(2) + unit;
+  document.getElementById('mae-note').textContent = d.mae === null
+    ? 'scored once forecast hours have passed' : `over ${d.scored_hours} forecast hours`;
+
+  const muted = css('--muted'), line = css('--line');
+  new Chart(document.getElementById('chart'), {
+    type: 'line',
+    data: {
+      labels: d.hours,
+      datasets: [
+        { label: 'Measured', data: d.measured, borderColor: css('--measured'), backgroundColor: css('--measured'),
+          borderWidth: 2, pointRadius: 0, spanGaps: false },
+        { label: 'Forecast', data: d.forecast, borderColor: css('--forecast'), backgroundColor: css('--forecast'),
+          borderWidth: 2, pointRadius: 0, borderDash: [6, 3], spanGaps: false },
+        { label: `Alert threshold (${d.threshold})`, data: d.hours.map(() => d.threshold), borderColor: css('--alert'),
+          backgroundColor: css('--alert'), borderWidth: 1, pointRadius: 0, borderDash: [2, 4] },
+      ],
+    },
+    options: {
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: muted, usePointStyle: true, pointStyle: 'line' } },
+        tooltip: { callbacks: {
+          title: (items) => day(items[0].label),
+          label: (item) => item.raw === null ? null : `${item.dataset.label}: ${item.raw.toFixed(1)}${unit}`,
+        } },
+      },
+      scales: {
+        x: { ticks: { color: muted, maxRotation: 0, autoSkip: false,
+                      callback: (v, i) => d.hours[i].endsWith('00:00') ? day(d.hours[i]).split(',')[0] : null },
+             grid: { color: line } },
+        y: { beginAtZero: true, title: { display: true, text: 'PM2.5 [µg/m³]', color: muted },
+             ticks: { color: muted }, grid: { color: line } },
+      },
+    },
+  });
+}).catch(() => { document.getElementById('sub').textContent = 'Could not load data.json.'; });
+</script>
+</body>
+</html>

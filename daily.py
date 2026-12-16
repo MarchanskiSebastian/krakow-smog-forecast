@@ -7,7 +7,9 @@
    latest hour with PM2.5 (weather at the target hour = the forecast, as it will be in reality).
 3. Append the forecast to forecasts.csv and fill in the measured PM2.5 of every forecast hour that has passed.
 4. Print the MAE of all scored forecasts (also to the GitHub Actions job summary).
+5. Write docs/data.json for the GitHub Pages chart (docs/index.html).
 """
+import json
 import os
 from pathlib import Path
 
@@ -17,6 +19,8 @@ import requests
 from forecast import WEATHER_ALL, download, features, load, make_model
 
 FORECASTS = Path(__file__).parent / "forecasts.csv"
+PAGE_DATA = Path(__file__).parent / "docs" / "data.json"
+PAGE_DAYS = 7  # measured history shown on the page
 METEO = "https://api.open-meteo.com/v1/forecast"
 LAT, LON = 50.0614, 19.9366
 HORIZONS = range(1, 25)
@@ -70,6 +74,34 @@ def summary(history):
     return "\n".join(lines)
 
 
+def page_data(history, measured, days=PAGE_DAYS):
+    """Hourly series aligned on one time axis: measured PM2.5, and per hour the most recent forecast of it."""
+    latest_issue = history["issued_at"].max()
+    start = latest_issue - pd.Timedelta(days=days)
+    hours = pd.date_range(start, history["target_time"].max(), freq="h")
+    forecast = (history.sort_values("issued_at").drop_duplicates("target_time", keep="last")
+                .set_index("target_time")["predicted"])
+    scored = history.dropna(subset=["measured"])
+    err = (scored["predicted"] - scored["measured"]).abs()
+
+    def series(s):
+        s = s.reindex(hours)
+        return [None if pd.isna(v) else round(float(v), 1) for v in s]
+
+    upcoming = history[history["issued_at"] == latest_issue]
+    peak = upcoming.loc[upcoming["predicted"].idxmax()]
+    return {
+        "issued_at": f"{latest_issue:%Y-%m-%d %H:%M}",
+        "threshold": ALERT,
+        "hours": [f"{h:%Y-%m-%d %H:%M}" for h in hours],
+        "measured": series(measured),
+        "forecast": series(forecast),
+        "peak": {"time": f"{peak['target_time']:%Y-%m-%d %H:%M}", "value": float(peak["predicted"])},
+        "mae": round(float(err.mean()), 2) if len(err) else None,
+        "scored_hours": int(len(err)),
+    }
+
+
 def main():
     download()
     df = load()
@@ -79,6 +111,8 @@ def main():
     old = pd.read_csv(FORECASTS, parse_dates=["issued_at", "target_time"]) if FORECASTS.exists() else new.iloc[:0]
     history = update(old, new, measured)
     history.to_csv(FORECASTS, index=False, date_format="%Y-%m-%d %H:%M")
+    PAGE_DATA.parent.mkdir(exist_ok=True)
+    PAGE_DATA.write_text(json.dumps(page_data(history, measured)), encoding="utf-8")
     text = summary(history)
     print(text)
     if os.getenv("GITHUB_STEP_SUMMARY"):
